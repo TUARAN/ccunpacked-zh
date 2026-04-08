@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Claude Code 全面解析</title>
+  <meta name="description" content="当你在 Claude Code 中输入一条消息时，究竟发生了什么？Agent 循环、50+ 工具、多智能体协调，以及未发布的功能，从源码逐一映射。">
+  <meta name="theme-color" content="#0D0D0D">
+  <meta property="og:title" content="Claude Code 全面解析">
+  <meta property="og:description" content="当你在 Claude Code 中输入一条消息时，究竟发生了什么？Agent 循环、50+ 工具、多智能体协调，以及未发布的功能，从源码逐一映射。">
+  <link rel="canonical" href="https://openclaudecode.site/">
+  <style>
+    :root {
+      --bg: #0D0D0D; --surface: #1A1A1A; --border: #2A2520;
+      --text: #E8E4E0; --muted: #8A8580; --accent: #D4A853;
+      --code: #7B9EB8; --success: #6BA368; --warning: #C17B5E; --info: #9B7CB8;
+      --font-h: 'SF Pro Display',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+      --font-b: 'SF Pro Text',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+      --font-m: 'SF Mono','JetBrains Mono','Fira Code',monospace;
+    }
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{background:var(--bg);color:var(--text);font-family:var(--font-b);-webkit-font-smoothing:antialiased;line-height:1.6}
+    a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+    code,.ic{font-family:var(--font-m);font-size:.85em;background:rgba(212,168,83,.1);border:1px solid rgba(212,168,83,.2);border-radius:3px;padding:.1em .4em;color:var(--accent)}
+    .hero{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2rem 1.5rem;position:relative;overflow:hidden}
+    .hero::before{content:'';position:absolute;inset:0;opacity:.04;background-image:linear-gradient(rgba(212,168,83,.3) 1px,transparent 1px),linear-gradient(90deg,rgba(212,168,83,.3) 1px,transparent 1px);background-size:60px 60px;animation:drift 20s linear infinite}
+    @keyframes drift{0%{transform:translate(0,0)}100%{transform:translate(60px,60px)}}
+    .hc{position:relative;z-index:10;text-align:center;max-width:56rem}
+    h1{font-family:var(--font-h);font-size:clamp(2.5rem,7vw,5rem);font-weight:700;letter-spacing:-.02em;line-height:1.1}
+    h1 .ac{color:var(--accent)}
+    .hd{margin-top:1.5rem;font-size:clamp(1rem,2vw,1.25rem);color:var(--muted);max-width:42rem;margin-left:auto;margin-right:auto}
+    .hd strong{color:var(--text);font-weight:500}
+    .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:2rem;margin-top:3rem;position:relative;z-index:10}
+    @media(max-width:640px){.stats{grid-template-columns:repeat(2,1fr);gap:1.5rem}}
+    .sn{font-family:var(--font-h);font-size:clamp(2rem,5vw,3.5rem);font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+    .sn span{font-size:.6em}
+    .sl{margin-top:.25rem;font-family:var(--font-h);font-size:.7rem;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+    .sb{display:inline-flex;align-items:center;gap:.5rem;margin-top:3rem;padding:.75rem 1.5rem;border:1px solid rgba(212,168,83,.4);color:var(--accent);border-radius:9999px;font-family:var(--font-h);font-size:.875rem;text-transform:uppercase;letter-spacing:.05em;position:relative;z-index:10;transition:background .2s}
+    .sb:hover{background:rgba(212,168,83,.1);text-decoration:none}
+    section{padding:4rem 1.5rem;max-width:64rem;margin:0 auto}
+    .sh{margin-bottom:3rem}
+    .st{display:flex;align-items:baseline;gap:1rem;margin-bottom:1rem}
+    .st span{font-family:var(--font-h);color:var(--accent);font-size:.875rem;letter-spacing:.1em;text-transform:uppercase}
+    .st .ln{height:1px;flex:1;background:var(--border)}
+    h2{font-family:var(--font-h);font-size:clamp(1.5rem,4vw,3rem);font-weight:700;letter-spacing:-.02em}
+    .sd{margin-top:.75rem;color:var(--muted);font-size:clamp(.875rem,1.5vw,1.125rem);max-width:42rem}
+
+    /* Pipeline */
+    .pipe{display:flex;flex-wrap:wrap;gap:.5rem;justify-content:center;margin-bottom:1.5rem}
+    .ps{display:flex;flex-direction:column;align-items:center;gap:.25rem;cursor:pointer}
+    .pc{width:2.5rem;height:2.5rem;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--font-m);font-size:.75rem;font-weight:700;border:2px solid var(--border);background:var(--surface);color:var(--muted);transition:all .2s}
+    .pc.on{background:rgba(212,168,83,.2);border-color:var(--accent);color:var(--accent);box-shadow:0 0 8px rgba(212,168,83,.4)}
+    .pl{font-family:var(--font-m);font-size:.5625rem;color:var(--muted);transition:color .2s}
+    .pl.on{color:var(--accent)}
+
+    /* Card */
+    .card{border:1px solid var(--border);border-radius:.5rem;background:rgba(13,13,13,.5);overflow:hidden;transition:opacity .3s}
+    .card-h{padding:1rem 1.25rem;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem}
+    .card-h h3{display:flex;align-items:center;gap:.625rem;font-family:var(--font-h);font-size:1rem;font-weight:600}
+    .badge{display:inline-flex;align-items:center;justify-content:center;width:1.5rem;height:1.5rem;border-radius:50%;background:rgba(212,168,83,.15);color:var(--accent);font-family:var(--font-m);font-size:.75rem;font-weight:700}
+    .slink{display:inline-flex;align-items:center;gap:.375rem;padding:.25rem .625rem;border-radius:.375rem;border:1px solid rgba(123,158,184,.25);background:rgba(123,158,184,.06);font-family:var(--font-m);font-size:.6875rem;color:var(--code)}
+    .card-b{padding:0 1.25rem 1rem}
+    .card-b p{color:var(--muted);font-size:.875rem}
+    .term{background:#0a0a0a;border-radius:.5rem;padding:1rem;font-family:var(--font-m);font-size:.875rem;border:1px solid rgba(42,37,32,.5);margin-top:1rem}
+    .term-h{display:flex;align-items:center;gap:.5rem;color:var(--muted);font-size:.75rem;margin-bottom:.5rem}
+    .term-h .d{color:var(--success)}
+    .ti{display:flex;align-items:flex-start;gap:.5rem}
+    .ti .p{color:var(--accent);flex-shrink:0}
+    .cursor{display:inline-block;width:.5rem;height:1rem;background:rgba(212,168,83,.8);margin-left:.125rem;vertical-align:middle;animation:blink 1s step-end infinite}
+    @keyframes blink{50%{opacity:0}}
+    .card-f{padding:.75rem 1.25rem;border-top:1px solid rgba(42,37,32,.4);font-size:.8125rem;color:rgba(138,133,128,.8)}
+
+    /* Legend + Arch */
+    .leg{display:flex;flex-wrap:wrap;gap:.75rem;margin-bottom:1rem}
+    .li{display:flex;align-items:center;gap:.375rem;font-size:.75rem;color:var(--muted)}
+    .ld{width:.75rem;height:.75rem;border-radius:.125rem}
+    .ag{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:.75rem}
+    .ai{padding:.75rem 1rem;border:1px solid var(--border);border-radius:.5rem;background:var(--surface);display:flex;align-items:flex-start;gap:.75rem}
+    .ac2{width:4px;min-height:2rem;border-radius:2px;flex-shrink:0;margin-top:.125rem}
+    .ai h4{font-family:var(--font-m);font-size:.8125rem;font-weight:600}
+    .ai .ct{font-family:var(--font-m);font-size:.6875rem;color:var(--muted)}
+    .ai p{font-size:.75rem;color:var(--muted);margin-top:.25rem;line-height:1.5}
+
+    /* Tool grid */
+    .tg{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:.375rem}
+    @media(min-width:780px){.tg{grid-template-columns:repeat(8,minmax(90px,1fr))}}
+    .tc{display:flex;flex-direction:column;gap:.25rem}
+    .tch{padding-bottom:.5rem;margin-bottom:.25rem;border-bottom:1.5px solid}
+    .tcn{font-family:var(--font-h);font-size:.625rem;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+    .tcc{font-family:var(--font-m);font-size:.5625rem;color:var(--muted);margin-top:.125rem}
+    .tb{width:100%;padding:.5rem .625rem;border-radius:.375rem;font-family:var(--font-m);font-size:.6875rem;text-align:left;border:1px solid;background:transparent;color:var(--text);cursor:pointer;transition:filter .15s;display:flex;align-items:center;gap:.375rem}
+    .tb:hover{filter:brightness(1.25)}
+    .tb.g{border-style:dashed;opacity:.6}.tb.g:hover{opacity:.9}
+
+    /* Command */
+    .cg{margin-bottom:1.5rem}
+    .cgh{display:flex;align-items:center;gap:.75rem;margin-bottom:.75rem}
+    .ccb{width:.25rem;height:1.25rem;border-radius:9999px;flex-shrink:0}
+    .cgn{font-family:var(--font-h);font-size:.75rem;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+    .cgc{font-family:var(--font-m);font-size:.625rem;padding:.125rem .375rem;border-radius:9999px}
+    .cgl{height:1px;flex:1}
+    .cl{display:flex;flex-wrap:wrap;gap:.375rem}
+    .cb{display:inline-flex;align-items:center;gap:.375rem;padding:.375rem .625rem;border-radius:.375rem;font-family:var(--font-m);font-size:.75rem;border:1px solid;background:transparent;color:var(--text);cursor:pointer;transition:filter .15s}
+    .cb:hover{filter:brightness(1.25)}
+
+    /* Feature */
+    .fg{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:.75rem}
+    .fc{padding:1rem;border-radius:.5rem;border:1px solid;border-left-width:3px;background:var(--surface);cursor:pointer;transition:all .2s}
+    .fc:hover{filter:brightness(1.15)}
+    .fc h3{font-family:var(--font-h);font-size:.875rem;font-weight:700;margin-bottom:.375rem}
+    .fc p{font-size:.75rem;color:var(--muted);line-height:1.5}
+
+    /* Modal */
+    .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100;display:none;align-items:center;justify-content:center;padding:1rem;backdrop-filter:blur(4px)}
+    .modal-overlay.show{display:flex}
+    .modal{background:var(--surface);border:1px solid var(--border);border-radius:.75rem;max-width:36rem;width:100%;max-height:80vh;overflow-y:auto;padding:1.5rem}
+    .modal h3{font-family:var(--font-h);font-size:1.125rem;font-weight:700;margin-bottom:.5rem}
+    .modal .cat{font-family:var(--font-m);font-size:.6875rem;color:var(--accent);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.75rem}
+    .modal .desc{color:var(--muted);font-size:.875rem;margin-bottom:1rem;line-height:1.6}
+    .modal .det{color:var(--text);font-size:.8125rem;line-height:1.7;padding:1rem;background:rgba(0,0,0,.3);border-radius:.5rem;border:1px solid var(--border)}
+    .modal .src{margin-top:1rem;font-family:var(--font-m);font-size:.6875rem;color:var(--code);opacity:.7}
+    .modal .params{margin-top:.75rem;display:flex;flex-wrap:wrap;gap:.375rem}
+    .modal .param{font-family:var(--font-m);font-size:.6875rem;padding:.2rem .5rem;background:rgba(212,168,83,.08);border:1px solid rgba(212,168,83,.15);border-radius:.25rem;color:var(--accent)}
+    .modal-close{position:absolute;top:1rem;right:1rem;background:none;border:none;color:var(--muted);font-size:1.25rem;cursor:pointer;width:2rem;height:2rem;display:flex;align-items:center;justify-content:center;border-radius:.375rem}
+    .modal-close:hover{background:var(--border);color:var(--text)}
+
+    /* GitHub Banner */
+    .gh-banner{position:relative;z-index:10;margin-top:2.5rem;display:flex;align-items:center;gap:1rem;padding:1rem 1.75rem;border-radius:.75rem;border:1px solid rgba(212,168,83,.3);background:linear-gradient(135deg,rgba(212,168,83,.08),rgba(212,168,83,.02));backdrop-filter:blur(8px);animation:bannerGlow 3s ease-in-out infinite alternate}
+    @keyframes bannerGlow{0%{box-shadow:0 0 20px rgba(212,168,83,.05)}100%{box-shadow:0 0 30px rgba(212,168,83,.15)}}
+    .gh-banner svg{flex-shrink:0;width:28px;height:28px;fill:var(--accent)}
+    .gh-banner .gh-text{font-family:var(--font-h);font-size:.9rem;color:var(--muted)}
+    .gh-banner .gh-text strong{color:var(--text);font-weight:600}
+    .gh-banner .gh-text a{color:var(--accent);font-weight:600;border-bottom:1px dashed rgba(212,168,83,.4);transition:border-color .2s}
+    .gh-banner .gh-text a:hover{border-bottom-color:var(--accent);text-decoration:none}
+    .gh-arrow{font-size:1.25rem;color:var(--accent);animation:arrowBounce 1.5s ease-in-out infinite}
+    @keyframes arrowBounce{0%,100%{transform:translateX(0)}50%{transform:translateX(6px)}}
+
+    /* Treemap */
+    .treemap{position:relative;width:100%;aspect-ratio:16/9;border-radius:.5rem;overflow:hidden;border:1px solid var(--border)}
+    @media(max-width:640px){.treemap{aspect-ratio:1/1}}
+    .tm-item{position:absolute;display:flex;flex-direction:column;justify-content:flex-start;padding:.625rem .75rem;border:1px solid rgba(0,0,0,.4);cursor:pointer;transition:filter .2s,transform .1s;overflow:hidden}
+    .tm-item:hover{filter:brightness(1.3);z-index:2}
+    .tm-item h4{font-family:var(--font-m);font-size:.8125rem;font-weight:700;color:rgba(255,255,255,.95);text-shadow:0 1px 3px rgba(0,0,0,.5);white-space:nowrap}
+    .tm-item .tm-count{font-family:var(--font-m);font-size:.6875rem;color:rgba(255,255,255,.6);margin-top:.125rem}
+    .tm-item .tm-desc{font-size:.625rem;color:rgba(255,255,255,.45);margin-top:.25rem;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    .tm-item.tm-small h4{font-size:.6875rem}.tm-item.tm-small .tm-count{font-size:.5625rem}.tm-item.tm-small .tm-desc{display:none}
+    .tm-item.tm-tiny h4{font-size:.5625rem}.tm-item.tm-tiny .tm-count,.tm-item.tm-tiny .tm-desc{display:none}
+
+    .hint{text-align:center;font-size:.75rem;color:var(--muted);font-family:var(--font-m);margin-top:1rem}
+    footer{border-top:1px solid var(--border);padding:2.5rem 1.5rem 4rem;max-width:64rem;margin:0 auto}
+    .fg2{display:flex;justify-content:space-between;flex-wrap:wrap;gap:2rem}
+    .fn{margin-top:.5rem;font-size:.75rem;color:rgba(138,133,128,.6);font-family:var(--font-m)}
+    .fb{margin-top:3rem;padding-top:1.5rem;border-top:1px solid rgba(42,37,32,.5);text-align:center;font-size:.75rem;color:rgba(138,133,128,.6)}
+    .fb a{color:rgba(123,158,184,.6)}.fb a:hover{color:var(--accent)}
+  </style>
+</head>
+<body>
+
+<!-- Hero -->
+<section class="hero" id="hero">
+  <div class="hc">
+    <h1>Claude Code <span class="ac">全面解析</span></h1>
+    <p class="hd">当你在 Claude Code 中输入一条消息时，究竟发生了什么？<strong>Agent 循环、50+ 工具、多智能体协调，以及未发布的功能</strong>，从源码逐一映射。</p>
+  </div>
+  <div class="stats">
+    <div style="text-align:center"><div class="sn">1,900<span>+</span></div><div class="sl">文件</div></div>
+    <div style="text-align:center"><div class="sn">519<span>K+</span></div><div class="sl">代码行数</div></div>
+    <div style="text-align:center"><div class="sn">53<span>+</span></div><div class="sl">工具</div></div>
+    <div style="text-align:center"><div class="sn">95<span>+</span></div><div class="sl">命令</div></div>
+  </div>
+  <a href="https://github.com/TUARAN" target="_blank" rel="noopener noreferrer" class="gh-banner">
+    <svg viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+    <div class="gh-text">由 <strong>TUARAN</strong> 汉化维护 — 访问 <a href="https://github.com/TUARAN" target="_blank" rel="noopener noreferrer">github.com/TUARAN</a> 获取更多项目</div>
+    <span class="gh-arrow">→</span>
+  </a>
+  <a href="#agent-loop" class="sb">开始探索 <span style="font-size:1.125rem">↓</span></a>
+</section>
+
+<!-- 01 Agent 循环 -->
+<section id="agent-loop">
+  <div class="sh">
+    <div class="st"><span>01</span><div class="ln"></div></div>
+    <h2>Agent 循环</h2>
+    <p class="sd">从按键到渲染响应，逐步追踪源码。</p>
+  </div>
+  <div class="pipe" id="pipeline"></div>
+  <div class="card" id="step-card"></div>
+</section>
+
+<!-- 02 架构探索 -->
+<section id="architecture">
+  <div class="sh">
+    <div class="st"><span>02</span><div class="ln"></div></div>
+    <h2>架构探索器</h2>
+    <p class="sd">点击源码树，探索内部构造。</p>
+  </div>
+  <div class="leg">
+    <div class="li"><div class="ld" style="background:#D4A853"></div>工具与命令</div>
+    <div class="li"><div class="ld" style="background:#6BA368"></div>核心处理</div>
+    <div class="li"><div class="ld" style="background:#7B9EB8"></div>UI 层</div>
+    <div class="li"><div class="ld" style="background:#C17B5E"></div>基础设施</div>
+    <div class="li"><div class="ld" style="background:#8A8580"></div>支持与工具类</div>
+    <div class="li"><div class="ld" style="background:#9B7CB8"></div>个性化与用户体验</div>
+  </div>
+  <div class="treemap" id="arch-treemap"></div>
+  <p class="hint">点击模块可查看详情</p>
+</section>
+
+<!-- 03 工具系统 -->
+<section id="tools">
+  <div class="sh">
+    <div class="st"><span>03</span><div class="ln"></div></div>
+    <h2>工具系统</h2>
+    <p class="sd">Claude Code 可以调用的每一个内置工具，按功能分类。</p>
+  </div>
+  <div style="overflow-x:auto;padding-bottom:.5rem">
+    <div class="tg" id="tool-grid" style="min-width:780px"></div>
+  </div>
+  <p class="hint">点击工具可查看详情和源码</p>
+</section>
+
+<!-- 04 命令目录 -->
+<section id="commands">
+  <div class="sh">
+    <div class="st"><span>04</span><div class="ln"></div></div>
+    <h2>命令目录</h2>
+    <p class="sd">Claude Code 中所有可用的斜杠命令，按功能分类。</p>
+  </div>
+  <div id="cmd-list"></div>
+  <p class="hint">点击命令可查看详情和源码</p>
+</section>
+
+<!-- 05 隐藏功能 -->
+<section id="hidden-features">
+  <div class="sh">
+    <div class="st"><span>05</span><div class="ln"></div></div>
+    <h2>隐藏功能</h2>
+    <p class="sd">存在于代码中但尚未发布的功能。通过功能标志、环境变量门控，或仅仅被注释掉。</p>
+  </div>
+  <div class="fg" id="feature-grid"></div>
+  <p class="hint">点击功能可深入探索</p>
+</section>
+
+<!-- Footer -->
+<footer>
+  <div class="fg2">
+    <div>
+      <h2 style="font-family:var(--font-h);font-size:1.5rem;font-weight:700">Claude Code <span style="color:var(--accent)">全面解析</span></h2>
+      <p style="margin-top:1rem;font-size:.875rem;color:var(--muted);max-width:28rem;line-height:1.6">非官方项目，与 Anthropic 无关。基于公开可用的源代码，部分内容可能有误或已过时。整理过程中有 AI 辅助。</p>
+      <p class="fn">分析日期：2026 年 3 月 31 日</p>
+    </div>
+    <div style="text-align:right">
+      <div style="font-size:.625rem;color:var(--muted);font-family:var(--font-m);text-transform:uppercase;letter-spacing:.1em">原作者</div>
+      <div style="margin-top:.5rem;font-family:var(--font-m);font-size:.875rem">zackautocracy</div>
+      <div style="margin-top:1rem;font-size:.625rem;color:var(--muted);font-family:var(--font-m);text-transform:uppercase;letter-spacing:.1em">汉化</div>
+      <div style="margin-top:.5rem"><a href="https://github.com/TUARAN" target="_blank" rel="noopener noreferrer" style="font-family:var(--font-m);font-size:.875rem;color:var(--accent)">TUARAN</a></div>
+    </div>
+  </div>
+  <div class="fb">
+    <p>汉化版基于 <a href="https://ccunpacked.dev" target="_blank">ccunpacked.dev</a> 原始页面。原始分析基于 <a href="https://x.com/Fried_rice/status/2038894956459290963" target="_blank">@Fried_rice 分享</a> 的 Claude Code 源码。</p>
+  </div>
+</footer>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modal-overlay" onclick="if(event.target===this)closeModal()">
+  <div class="modal" id="modal-content" style="position:relative">
+    <button class="modal-close" onclick="closeModal()">&times;</button>
+    <div id="modal-body"></div>
+  </div>
+</div>
+
+<script>
+// ==================== DATA ====================
+const STEPS = [
+  {n:1, label:"输入", title:"用户输入", src:"src/components/TextInput.tsx",
+   desc:"用户输入消息或通过 <code>stdin</code> 管道传入输入",
+   viz:'<div class="term"><div class="term-h"><span class="d">●</span> claude-code</div><div class="ti"><span class="p">$</span><span>查找 src/ 中所有 TODO 注释并生成摘要<span class="cursor"></span></span></div></div>',
+   detail:"键盘输入来自 Ink 的 <code>TextInput</code> 组件。在非交互模式下，改为从管道 <code>stdin</code> 读取。"},
+  {n:2, label:"消息", title:"消息创建", src:"src/utils/messages.ts",
+   desc:"<code>createUserMessage()</code> 将文本包装为 Anthropic 的消息格式",
+   viz:'<div class="term"><div class="term-h"><span class="d">●</span> 消息构建</div><div style="color:var(--muted);font-size:.8rem"><span style="color:var(--accent)">createUserMessage</span>({<br>&nbsp;&nbsp;role: <span style="color:var(--success)">"user"</span>,<br>&nbsp;&nbsp;content: [{ type: <span style="color:var(--success)">"text"</span>, text: <span style="color:var(--success)">"..."</span> }],<br>&nbsp;&nbsp;attachments: []<br>})</div></div>',
+   detail:"构建包含角色、内容块和所有附件的消息对象。"},
+  {n:3, label:"历史", title:"追加历史", src:"src/history.ts",
+   desc:"消息被推入内存中的对话数组",
+   viz:'<div class="term"><div class="term-h"><span class="d">●</span> 对话历史</div><div style="color:var(--muted);font-size:.8rem">[<br>&nbsp;&nbsp;{ role: <span style="color:var(--code)">"system"</span>, ... },<br>&nbsp;&nbsp;{ role: <span style="color:var(--success)">"user"</span>, content: "..." },<br>&nbsp;&nbsp;{ role: <span style="color:var(--accent)">"assistant"</span>, ... },<br>&nbsp;&nbsp;{ role: <span style="color:var(--success)">"user"</span>, content: <span style="color:#fff">"← 新消息"</span> }<br>]</div></div>',
+   detail:"对话历史就是一个在会话期间不断增长的数组。上下文窗口管理器稍后会对其进行裁剪。"},
+  {n:4, label:"系统", title:"系统提示词组装", src:"src/context.ts",
+   desc:"从 <code>CLAUDE.md</code>、工具定义、上下文和记忆组装系统提示词",
+   viz:'<div class="term"><div class="term-h"><span class="d">●</span> 系统提示词</div><div style="color:var(--muted);font-size:.8rem"><span style="color:var(--accent)">assembleSystemPrompt</span>({<br>&nbsp;&nbsp;claudeMd: <span style="color:var(--success)">"项目规范..."</span>,<br>&nbsp;&nbsp;toolDefs: [<span style="color:var(--code)">53 个工具</span>],<br>&nbsp;&nbsp;context: <span style="color:var(--code)">目录结构</span>,<br>&nbsp;&nbsp;memory: <span style="color:var(--info)">持久化记忆</span><br>})</div></div>',
+   detail:"将项目指令（<code>CLAUDE.md</code>）、可用工具定义、目录上下文和所有持久化记忆合并为一个系统提示词。"},
+  {n:5, label:"API", title:"API 流式传输", src:"src/query.ts",
+   desc:"通过 Anthropic SDK 以 Server-Sent Events 方式流式传输到 Claude API",
+   viz:'<div class="term"><div class="term-h"><span class="d">●</span> API 流</div><div style="color:var(--muted);font-size:.8rem"><span style="color:var(--accent)">POST</span> /v1/messages<br><span style="color:var(--code)">stream: true</span><br><br>← event: content_block_delta<br>← data: {"type":"text_delta","text":"让我"}<br>← data: {"type":"text_delta","text":"查找"}<br>← data: {"type":"text_delta","text":"这些文件..."}</div></div>',
+   detail:"使用 SDK 的流式接口。Token 通过 <code>SSE</code> 到达，到达后即时渲染。"},
+  {n:6, label:"令牌", title:"Token 解析", src:"src/QueryEngine.ts",
+   desc:"逐个解析到达的 token，实时渲染到终端",
+   viz:'<div class="term"><div class="term-h"><span class="d">●</span> 实时渲染</div><div style="color:var(--text);font-size:.8rem">让我<span style="color:var(--accent)">|</span><br><br><span style="color:var(--muted)">▍ 正在流式传输...</span></div></div>',
+   detail:"每个 token 到达后立即渲染。Markdown 格式化通过 <code>Ink</code> 组件即时应用。"},
+  {n:7, label:"工具?", title:"工具检测", src:"src/tools.ts",
+   desc:"如果发现 <code>tool_use</code> 块：<code>findToolByName()</code> → <code>canUseTool()</code> → 执行",
+   viz:'<div class="term"><div class="term-h"><span class="d">●</span> 工具路由</div><div style="color:var(--muted);font-size:.8rem"><span style="color:var(--accent)">tool_use</span> 检测到:<br><br>  → <span style="color:var(--code)">findToolByName</span>("Glob")<br>  → <span style="color:var(--success)">canUseTool</span>() ✓ 已允许<br>  → <span style="color:var(--accent)">execute</span>({pattern:"src/**/*.ts"})</div></div>',
+   detail:"响应中可能包含工具调用。每个调用都会被解析、权限检查并执行。多个工具可以并行执行。"},
+  {n:8, label:"循环", title:"工具执行循环", src:"src/services/tools/StreamingToolExecutor.ts",
+   desc:"收集工具结果，追加到历史，再次调用 API",
+   viz:'<div class="term"><div class="term-h"><span class="d">●</span> Agent 循环</div><div style="color:var(--muted);font-size:.8rem"><span style="color:var(--success)">tool_result</span> → 追加到历史<br><br>→ <span style="color:var(--accent)">API 调用 #2</span> (包含工具结果)<br>  → 响应包含更多 tool_use?<br>    → <span style="color:var(--warning)">是</span>: 再循环一次<br>    → <span style="color:var(--success)">否</span>: 输出最终回复</div></div>',
+   detail:"工具输出变成对话中的新消息。API 使用更新后的历史再次被调用。这就是 Agent 循环。"},
+  {n:9, label:"渲染", title:"响应渲染", src:"src/QueryEngine.ts",
+   desc:"在终端中使用 Markdown 渲染最终响应",
+   viz:'<div class="term"><div class="term-h"><span class="d">●</span> 最终输出</div><div style="color:var(--text);font-size:.8rem">在 <span style="color:var(--code)">src/</span> 中找到了 <span style="color:var(--accent)">23</span> 个 TODO 注释：<br><br><span style="color:var(--warning)">src/utils/api.ts:42</span><br>&nbsp;&nbsp;// TODO: 添加重试逻辑<br><span style="color:var(--warning)">src/tools/Bash.ts:15</span><br>&nbsp;&nbsp;// TODO: 改进超时处理<br>...</div></div>',
+   detail:"<code>Ink</code>（终端版 React）使用 <code>Yoga</code> 弹性盒布局渲染 Markdown、代码块和工具输出。"},
+  {n:10, label:"钩子", title:"采样后钩子", src:"src/services/compact/autoCompact.ts",
+   desc:"对话过长时自动压缩、提取记忆、运行梦境模式",
+   viz:'<div class="term"><div class="term-h"><span class="d">●</span> 后处理</div><div style="color:var(--muted);font-size:.8rem"><span style="color:var(--accent)">postSamplingHooks</span>():<br><br>  1. <span style="color:var(--warning)">autoCompact</span>: 上下文 > 80%? → 压缩<br>  2. <span style="color:var(--info)">extractMemories</span>: 保存要记住的内容<br>  3. <span style="color:var(--code)">dreamMode</span>: 整理学到的知识</div></div>',
+   detail:"响应完成后：如果对话变长则裁剪，提取值得记住的内容，可选运行<code>梦境模式</code>。"},
+  {n:11, label:"等待", title:"等待下次输入", src:"src/QueryEngine.ts",
+   desc:"回到 REPL，等待下一条消息",
+   viz:'<div class="term"><div class="term-h"><span class="d">●</span> claude-code</div><div class="ti"><span class="p">$</span><span><span class="cursor"></span></span></div></div>',
+   detail:"循环空闲，等待用户输入。<code>Ctrl+C</code> 会被优雅处理，不会丢失对话历史。"}
+];
+
+const ARCH = [
+  {dir:"utils/",files:564,color:"#8A8580",desc:"共享工具模块 — 文件数最多的目录"},
+  {dir:"components/",files:389,color:"#7B9EB8",desc:"用于终端 UI 的 React (Ink) 组件"},
+  {dir:"commands/",files:189,color:"#D4A853",desc:"95 个 CLI 命令处理器 — 从 /init 到 /ultraplan"},
+  {dir:"tools/",files:184,color:"#D4A853",desc:"42 个内置工具实现，加上 11 个功能门控工具"},
+  {dir:"services/",files:130,color:"#6BA368",desc:"核心服务层 — API、MCP、压缩、流式传输、分析"},
+  {dir:"hooks/",files:104,color:"#7B9EB8",desc:"用于终端 UI 状态管理的 React Hooks"},
+  {dir:"ink/",files:96,color:"#7B9EB8",desc:"Ink 框架扩展 — 通过 Yoga 弹性盒在终端中渲染 React"},
+  {dir:"bridge/",files:31,color:"#C17B5E",desc:"远程控制基础设施 — 从手机或浏览器控制 Claude Code"},
+  {dir:"constants/",files:21,color:"#8A8580",desc:"配置常量、功能标志、默认值"},
+  {dir:"skills/",files:20,color:"#D4A853",desc:"技能系统 — 可加载的提示词模块，用于专项任务"},
+  {dir:"cli/",files:19,color:"#C17B5E",desc:"CLI 传输层 — stdin/stdout、NDJSON、远程 IO"},
+  {dir:"keybindings/",files:14,color:"#7B9EB8",desc:"终端键盘快捷键和 Vim 模式绑定"},
+  {dir:"tasks/",files:12,color:"#6BA368",desc:"Agent 子任务的后台任务管理"},
+  {dir:"types/",files:11,color:"#8A8580",desc:"共享 TypeScript 类型定义"},
+  {dir:"migrations/",files:11,color:"#8A8580",desc:"版本间的数据迁移脚本"},
+  {dir:"context/",files:9,color:"#6BA368",desc:"上下文组装 — CLAUDE.md、工具、记忆、系统提示词"},
+  {dir:"memdir/",files:8,color:"#6BA368",desc:"持久化记忆目录 — 跨会话的知识存储"},
+  {dir:"entrypoints/",files:8,color:"#C17B5E",desc:"CLI 引导 — claude 命令的主入口点"},
+  {dir:"state/",files:6,color:"#8A8580",desc:"全局状态管理存储"},
+  {dir:"buddy/",files:6,color:"#9B7CB8",desc:"AI 伴侣宠物 — 具有物种、稀有度和个性的彩蛋"},
+  {dir:"vim/",files:5,color:"#9B7CB8",desc:"Vim 模式 — 终端 UI 的模态编辑键绑定"},
+  {dir:"remote/",files:4,color:"#C17B5E",desc:"远程会话管理"},
+  {dir:"query/",files:4,color:"#6BA368",desc:"查询处理管线"},
+  {dir:"server/",files:3,color:"#C17B5E",desc:"用于 Bridge 和远程模式的 HTTP/WebSocket 服务器"},
+  {dir:"voice/",files:1,color:"#9B7CB8",desc:"语音模式 — 免手动编码的麦克风输入"},
+  {dir:"coordinator/",files:1,color:"#6BA368",desc:"多智能体模式切换 — 实际编排逻辑在 utils/swarm/ 中"}
+];
+
+const TOOL_CATS = {
+  file:{name:"文件操作",color:"#D4A853"},
+  execution:{name:"执行",color:"#C17B5E"},
+  search:{name:"搜索与获取",color:"#7B9EB8"},
+  agents:{name:"智能体与任务",color:"#6BA368"},
+  planning:{name:"规划",color:"#B8A9C9"},
+  mcp:{name:"MCP",color:"#9BBEC7"},
+  system:{name:"系统",color:"#8A8580"},
+  experimental:{name:"实验性",color:"#A0856E"}
+};
+
+const TOOLS = [
+  {name:"FileRead",cat:"file",desc:"从文件系统读取文件内容",det:"支持行范围读取。处理文本和二进制文件，自动检测编码。遵守 .gitignore 和权限边界。",params:["filePath","startLine?","endLine?"],src:"src/tools/FileReadTool/FileReadTool.ts"},
+  {name:"FileEdit",cat:"file",desc:"使用搜索替换对现有文件进行精确编辑",det:"使用精确字符串匹配定位编辑目标。要求唯一匹配 — 如果搜索字符串出现多次则失败。支持多行替换。",params:["filePath","oldString","newString"],src:"src/tools/FileEditTool/FileEditTool.ts"},
+  {name:"FileWrite",cat:"file",desc:"创建新文件或覆盖现有文件",det:"如果父目录不存在会自动创建。写入完整文件内容 — 不是补丁。用于新文件或完全重写。",params:["filePath","content"],src:"src/tools/FileWriteTool/FileWriteTool.ts"},
+  {name:"Glob",cat:"file",desc:"在项目中查找匹配 glob 模式的文件",det:"使用 glob 模式（如 **/*.ts）搜索工作区。遵守 .gitignore，返回匹配的文件路径。",params:["pattern","path?"],src:"src/tools/GlobTool/GlobTool.ts"},
+  {name:"Grep",cat:"file",desc:"使用正则表达式搜索文件内容",det:"在工作区文件中执行正则搜索。返回匹配行及文件路径和行号。支持大小写不敏感和包含/排除模式。",params:["pattern","path?","include?"],src:"src/tools/GrepTool/GrepTool.ts"},
+  {name:"NotebookEdit",cat:"file",desc:"替换、插入或删除 Jupyter notebook 单元格",det:"在 .ipynb 文件上按单元格级别操作。edit_mode 可以是 replace（默认）、insert 或 delete。",params:["notebookPath","cellIndex","action","content?"],src:"src/tools/NotebookEditTool/NotebookEditTool.ts"},
+  {name:"Bash",cat:"execution",desc:"在用户终端中执行 shell 命令并进行安全分析",det:"通过安全分析器运行命令，检测破坏性操作（rm -rf、git push --force）。命令在用户的 shell 环境中运行，可完全访问已安装的工具。",params:["command","timeout?"],src:"src/tools/BashTool/BashTool.ts"},
+  {name:"PowerShell",cat:"execution",desc:"在 Windows 系统上执行 PowerShell 命令",det:"Windows 专用执行环境。运行 PowerShell 脚本和命令，使用与 Bash 相同的安全分析。",params:["command","timeout?"],src:"src/tools/PowerShellTool/PowerShellTool.ts"},
+  {name:"REPL",cat:"execution",desc:"在交互式 REPL 会话中运行代码（Python、Node 等）",det:"维护一个持久的 REPL 会话，在调用之间保持状态。变量、导入和定义在同一会话的多次调用间持久存在。",params:["language","code"],src:"src/tools/REPLTool/REPLTool.ts"},
+  {name:"WebBrowser",cat:"search",desc:"控制无头浏览器进行网页交互",det:"需要 WEB_BROWSER_TOOL 标志。在 REPL UI 中通过 WebBrowserPanel 组件渲染浏览器面板。",params:["action","url?","selector?"],src:"src/tools.ts",gated:true},
+  {name:"WebFetch",cat:"search",desc:"获取 URL 并使用 AI 模型处理",det:"接受 URL 和提示词。获取页面，将 HTML 转为 markdown，然后使用快速小模型对内容运行提示词。",params:["url","prompt"],src:"src/tools/WebFetchTool/WebFetchTool.ts"},
+  {name:"WebSearch",cat:"search",desc:"搜索网络并返回结果",det:"查询搜索引擎并返回带标题、URL 和摘要的结构化结果。当 Claude 需要训练数据中没有的最新信息时使用。",params:["query","maxResults?"],src:"src/tools/WebSearchTool/WebSearchTool.ts"},
+  {name:"ToolSearch",cat:"search",desc:"按名称或描述搜索可用的 MCP 工具",det:"搜索可用工具注册表（内置和 MCP 均包含），按名称或描述匹配。返回匹配工具及其 schema。",params:["query"],src:"src/tools/ToolSearchTool/ToolSearchTool.ts"},
+  {name:"Agent",cat:"agents",desc:"派生子智能体自主处理复杂任务",det:"创建独立的 Claude 实例，拥有自己的上下文窗口。子智能体可以使用工具、读取文件和执行命令。完成后将结果返回给父级。",params:["prompt","tools?","model?"],src:"src/tools/AgentTool/AgentTool.ts"},
+  {name:"SendMessage",cat:"agents",desc:"在多智能体编排中发送消息",det:"通过 Unix 域套接字实现 Claude Code 会话间的进程间通信。同一代码库上的智能体和后台守护进程可以通过此方式协调。",params:["target","message"],src:"src/tools/SendMessageTool/SendMessageTool.ts"},
+  {name:"TaskCreate",cat:"agents",desc:"在任务列表中创建新任务",det:"派生一个在自己执行上下文中运行的任务。任务可以被监控、更新或停止。",params:["prompt","taskId?"],src:"src/tools/TaskCreateTool/TaskCreateTool.ts"},
+  {name:"TaskGet",cat:"agents",desc:"通过 ID 获取任务",det:"通过 ID 检索任务的当前状态和输出。",params:["taskId"],src:"src/tools/TaskGetTool/TaskGetTool.ts"},
+  {name:"TaskList",cat:"agents",desc:"列出所有任务",det:"返回当前会话中所有任务的概览，包含 ID、状态和创建时间。",params:[],src:"src/tools/TaskListTool/TaskListTool.ts"},
+  {name:"TaskUpdate",cat:"agents",desc:"更新任务",det:"修改任务的配置或添加上下文。",params:["taskId","update"],src:"src/tools/TaskUpdateTool/TaskUpdateTool.ts"},
+  {name:"TaskStop",cat:"agents",desc:"停止运行中的后台任务",det:"优雅地终止后台任务。停止前生成的部分输出会被保留。任务最终状态标记为已停止。",params:["taskId"],src:"src/tools/TaskStopTool/TaskStopTool.ts"},
+  {name:"TaskOutput",cat:"agents",desc:"[已弃用] 获取任务输出",det:"已弃用 — 源码建议改用 Read 读取任务输出文件路径。",params:["taskId"],src:"src/tools/TaskOutputTool/TaskOutputTool.ts"},
+  {name:"TeamCreate",cat:"agents",desc:"创建具有角色和能力的智能体团队",det:"设置一个多智能体团队，包含主协调者和专业工作者。每个成员获得定义的角色和智能体类型。",params:["roles","configuration"],src:"src/tools/TeamCreateTool/TeamCreateTool.ts"},
+  {name:"TeamDelete",cat:"agents",desc:"移除团队并清理资源",det:"拆除多智能体团队，停止所有成员智能体并清理临时目录。删除前收集最终输出。",params:["teamId"],src:"src/tools/TeamDeleteTool/TeamDeleteTool.ts"},
+  {name:"ListPeers",cat:"agents",desc:"发现其他运行中的 Claude Code 会话",det:"通过 Unix 域套接字扫描本地会话，通过 Bridge 扫描远程会话。返回 SendMessage 可以定位的对等地址。",params:[],src:"src/tools.ts",gated:true},
+  {name:"EnterPlanMode",cat:"planning",desc:"切换到计划模式 — 执行前先列出步骤",det:"激活结构化规划阶段，Claude 在采取行动前先列出步骤。防止在需要架构思考的复杂任务上过早执行。",params:[],src:"src/tools/EnterPlanModeTool/EnterPlanModeTool.ts"},
+  {name:"ExitPlanMode",cat:"planning",desc:"提示用户退出计划模式并开始编码",det:"信号表示计划已写好，可供用户审查。不接受计划作为参数 — 它从计划文件中读取。",params:[],src:"src/tools/ExitPlanModeTool/ExitPlanModeTool.ts"},
+  {name:"EnterWorktree",cat:"planning",desc:"创建或进入隔离的 git worktree 进行安全实验",det:"创建 git worktree — 链接到同一仓库的独立工作目录。此处的更改不影响主分支。",params:["branchName?"],src:"src/tools/EnterWorktreeTool/EnterWorktreeTool.ts"},
+  {name:"ExitWorktree",cat:"planning",desc:"退出当前 worktree 并返回主分支",det:"离开 worktree 并返回原始工作目录。可选择将更改合并回去或完全丢弃。",params:["merge?"],src:"src/tools/ExitWorktreeTool/ExitWorktreeTool.ts"},
+  {name:"VerifyPlanExecution",cat:"planning",desc:"检查计划步骤是否正确执行",det:"触发后台验证，确认计划步骤已完成。如果模型尚未调用它，会注入提醒附件。",params:["stepId"],src:"src/tools.ts",gated:true},
+  {name:"mcp",cat:"mcp",desc:"调用已连接 MCP 服务器上的工具",det:"MCP 工具的通用包装器 — 名称和 schema 在每次调用时动态覆盖。通过 MCP 协议路由工具调用，处理序列化、认证和错误映射。",params:["serverName","toolName","arguments"],src:"src/tools/MCPTool/MCPTool.ts"},
+  {name:"ListMcpResources",cat:"mcp",desc:"列出已连接 MCP 服务器的可用资源",det:"查询已连接的 MCP 服务器获取其可用资源（文件、数据库、API）。返回 URI 和描述。",params:["serverName?"],src:"src/tools/ListMcpResourcesTool/ListMcpResourcesTool.ts"},
+  {name:"ReadMcpResource",cat:"mcp",desc:"从 MCP 资源读取数据",det:"从 MCP 资源 URI 获取内容。资源可以是文件、数据库记录、API 响应或 MCP 服务器暴露的任何数据。",params:["uri"],src:"src/tools/ReadMcpResourceTool/ReadMcpResourceTool.ts"},
+  {name:"McpAuth",cat:"mcp",desc:"使用 OAuth 或令牌向 MCP 服务器认证",det:"处理需要凭据的 MCP 服务器的认证流程。支持 OAuth 2.0 授权码流、基于令牌的认证和凭据存储。",params:["serverName","authType"],src:"src/tools/McpAuthTool/McpAuthTool.ts"},
+  {name:"AskUserQuestion",cat:"system",desc:"向用户提问或请求确认",det:"向用户展示问题并等待响应。用于消歧、破坏性操作确认或收集 Claude 无法推断的信息。",params:["question","options?"],src:"src/tools/AskUserQuestionTool/AskUserQuestionTool.ts"},
+  {name:"TodoWrite",cat:"system",desc:"创建和管理持久化待办事项列表文件",det:"将结构化 TODO 列表写入跨会话持久的文件。每个项目有 ID、状态和描述。用于任务跟踪。",params:["items"],src:"src/tools/TodoWriteTool/TodoWriteTool.ts"},
+  {name:"Skill",cat:"system",desc:"加载并执行专业技能模块",det:"读取包含领域特定指令、工作流和约束的 SKILL.md 文件。技能修改 Claude 的行为以适应专项任务。",params:["skillPath"],src:"src/tools/SkillTool/SkillTool.ts"},
+  {name:"Config",cat:"system",desc:"读取和更新 Claude Code 配置设置",det:"访问 Claude Code 设置系统。可以读取当前值、更新偏好设置、管理项目级或全局配置文件。",params:["key","value?","scope?"],src:"src/tools/ConfigTool/ConfigTool.ts"},
+  {name:"RemoteTrigger",cat:"system",desc:"在远程 Claude Code 实例上触发操作",det:"向运行在不同机器或会话上的另一个 Claude Code 实例发送命令。与 Bridge 配合用于远程控制工作流。",params:["target","action"],src:"src/tools/RemoteTriggerTool/RemoteTriggerTool.ts",gated:true},
+  {name:"CronCreate",cat:"system",desc:"创建新的定期 cron 任务",det:"接受标准 5 字段 cron 表达式和提示词。创建持久化或内存中的定时任务。",params:["cron","prompt","recurring?"],src:"src/tools/ScheduleCronTool/CronCreateTool.ts",gated:true},
+  {name:"CronDelete",cat:"system",desc:"取消已安排的 cron 任务",det:"通过 ID 移除已安排的 cron 任务。停止周期性执行并清理任务条目。",params:["id"],src:"src/tools/ScheduleCronTool/CronDeleteTool.ts",gated:true},
+  {name:"CronList",cat:"system",desc:"列出所有活跃的 cron 任务",det:"返回所有当前已安排的 cron 任务及其计划、提示词和 ID。",params:[],src:"src/tools/ScheduleCronTool/CronListTool.ts",gated:true},
+  {name:"Snip",cat:"system",desc:"裁剪旧对话轮次以释放上下文空间",det:"将早期轮次标记为已裁剪，并用紧凑摘要替换。属于 QueryEngine 消息处理和压缩管线的一部分。",params:["messageIds"],src:"src/tools.ts",gated:true},
+  {name:"Workflow",cat:"system",desc:"运行命名的工作流脚本",det:"需要 WORKFLOW_SCRIPTS 标志。加载时初始化打包的工作流，然后按名称执行。",params:["name","args?"],src:"src/tools.ts",gated:true},
+  {name:"TerminalCapture",cat:"system",desc:"捕获终端面板的当前状态",det:"需要 TERMINAL_PANEL 标志。从终端面板捕获内容。实现已从公开源码中移除。",params:["panelId?"],src:"src/tools.ts",gated:true},
+  {name:"Sleep",cat:"experimental",desc:"暂停执行指定时间",det:"将当前执行暂停给定的毫秒数。用于速率限制、等待外部进程或调节多步操作的节奏。",params:["durationMs"],src:"src/tools/SleepTool/SleepTool.ts"},
+  {name:"SendUserMessage",cat:"experimental",desc:"向用户发送消息",det:"Claude 发送回复的方式。此工具外的文本仅在用户展开详情视图时可见。",params:["message","attachments?","status"],src:"src/tools/BriefTool/BriefTool.ts"},
+  {name:"StructuredOutput",cat:"experimental",desc:"以请求的格式返回结构化输出",det:"接受任何输入对象并返回结构化 JSON。仅在消费者需要机器可读输出的非交互会话中激活。",params:["content","format?"],src:"src/tools/SyntheticOutputTool/SyntheticOutputTool.ts",gated:true},
+  {name:"LSP",cat:"experimental",desc:"查询语言服务器协议获取代码智能",det:"与运行中的语言服务器通信，获取类型信息、跳转定义、查找引用和诊断信息。",params:["action","filePath","position?"],src:"src/tools/LSPTool/LSPTool.ts",gated:true},
+  {name:"SendUserFile",cat:"experimental",desc:"向用户连接的设备发送文件",det:"与 Brief 配对的文件传递通道。需要 KAIROS 标志。实现已从公开源码中移除。",params:["filePath"],src:"src/tools.ts",gated:true},
+  {name:"PushNotification",cat:"experimental",desc:"向用户设备推送通知",det:"配置显示三种模式：空闲时完成通知、权限提示等待通知、Claude 认为合适时推送。全部需要远程控制。",params:["title","body"],src:"src/tools.ts",gated:true},
+  {name:"Monitor",cat:"experimental",desc:"流式传输后台进程的事件",det:"将后台进程的每一行 stdout 作为通知接收。激活时，BashTool 的 validateInput 会阻止超过 2 秒的 sleep 命令。",params:["processId"],src:"src/tools.ts",gated:true},
+  {name:"SubscribePR",cat:"experimental",desc:"订阅 GitHub Pull Request 事件",det:"源码中仅可见名称和 KAIROS_GITHUB_WEBHOOKS 功能标志 — 实现已被移除。",params:["owner","repo","prNumber"],src:"src/tools.ts",gated:true}
+];
+
+const CMD_CATS = {
+  setup:{name:"设置与配置",color:"#7B9EB8"},
+  workflow:{name:"日常工作流",color:"#D4A853"},
+  review:{name:"代码审查与 Git",color:"#6BA368"},
+  debug:{name:"调试与诊断",color:"#C17B5E"},
+  advanced:{name:"高级与实验性",color:"#9B7CB8"}
+};
+
+const CMDS = [
+  {name:"/init",cat:"setup",desc:"使用 CLAUDE.md 文件初始化项目",det:"扫描仓库中的构建脚本、代码检查器和测试命令，然后生成包含项目约定的 CLAUDE.md。运行初始化验证器检测常见配置。",src:"src/commands/init.ts"},
+  {name:"/login",cat:"setup",desc:"使用 Anthropic 账户认证",det:"打开 OAuth 流程进行 Anthropic API 认证。安全存储凭据并验证会话。",src:"src/commands/login/"},
+  {name:"/logout",cat:"setup",desc:"退出 Anthropic 账户",det:"清除存储的凭据并使当前会话无效。",src:"src/commands/logout/"},
+  {name:"/config",cat:"setup",desc:"查看或修改 Claude Code 配置",det:"管理用户和项目级别的设置。支持查看、设置和重置。配置分层：全局 → 项目 → 会话。",src:"src/commands/config/"},
+  {name:"/permissions",cat:"setup",desc:"查看和管理工具权限",det:"控制 Claude 可以不经询问使用哪些工具。使用 3 层权限模型：deny → check → prompt。",src:"src/commands/permissions/"},
+  {name:"/model",cat:"setup",desc:"切换活跃 AI 模型",det:"更改当前会话使用的模型。显示可用模型及其能力和定价。",src:"src/commands/model/"},
+  {name:"/theme",cat:"setup",desc:"更改终端颜色主题",det:"在内置颜色主题之间切换，控制 Claude Code 在终端中的外观。",src:"src/commands/theme/"},
+  {name:"/terminal-setup",cat:"setup",desc:"安装终端键绑定",det:"配置终端键绑定以支持多行输入。在 VS Code、Cursor、Windsurf 和 Alacritty 上设置 Shift+Enter 换行。",src:"src/commands/terminalSetup/"},
+  {name:"/doctor",cat:"setup",desc:"诊断常见设置问题",det:"对安装进行一系列健康检查。验证 API 连接、认证状态、git 配置、shell 环境和项目设置。",src:"src/commands/doctor/"},
+  {name:"/onboarding",cat:"setup",desc:"已禁用的存根",det:"已禁用的存根命令。isEnabled 返回 false，isHidden 为 true。",src:"src/commands/onboarding/"},
+  {name:"/mcp",cat:"setup",desc:"管理 Model Context Protocol 服务器",det:"列出、添加、移除和配置扩展 Claude 工具能力的 MCP 服务器。",src:"src/commands/mcp/"},
+  {name:"/hooks",cat:"setup",desc:"查看工具事件的钩子配置",det:"显示为生命周期事件配置的钩子 — 工具调用前后、会话启动时、压缩时等。",src:"src/commands/hooks/"},
+  {name:"/compact",cat:"workflow",desc:"清除对话历史但保留上下文摘要",det:"用精简摘要替换完整对话，释放上下文空间。当上下文超限时自动触发，也可手动运行。",src:"src/commands/compact/"},
+  {name:"/memory",cat:"workflow",desc:"读写持久化记忆文件",det:"管理用户、项目和会话范围的 CLAUDE.md 记忆文件。记忆跨对话持久化。",src:"src/commands/memory/"},
+  {name:"/context",cat:"workflow",desc:"以彩色网格可视化当前上下文使用情况",det:"显示上下文窗口中内容的可视化分析及各部分占用空间。",src:"src/commands/context/"},
+  {name:"/plan",cat:"workflow",desc:"启用计划模式或查看当前会话计划",det:"切换计划模式，Claude 在执行前先编写结构化计划。计划可以保存并稍后用 /resume 恢复。",src:"src/commands/plan/"},
+  {name:"/resume",cat:"workflow",desc:"恢复之前的会话或计划",det:"从上次中断处继续。重新加载对话上下文、活跃计划和进行中的工作。",src:"src/commands/resume/"},
+  {name:"/session",cat:"workflow",desc:"显示远程会话 URL 和二维码",det:"显示远程会话 URL 和二维码，以便从其他设备连接。仅在以 --remote 启动时有效。",src:"src/commands/session/"},
+  {name:"/files",cat:"workflow",desc:"列出当前上下文中的文件",det:"显示已读入当前对话上下文的所有文件及其 token 数和过期指示。",src:"src/commands/files/"},
+  {name:"/add-dir",cat:"workflow",desc:"将目录添加到工作上下文",det:"将目录中的所有文件（递归）添加到 Claude 的工作上下文。遵守 .gitignore 模式。",src:"src/commands/add-dir/"},
+  {name:"/copy",cat:"workflow",desc:"将 Claude 的最后回复复制到剪贴板",det:"将最近的回复复制到系统剪贴板。使用 /copy N 获取第 N 条最新回复。跨平台支持。",src:"src/commands/copy/"},
+  {name:"/export",cat:"workflow",desc:"将当前对话导出到文件或剪贴板",det:"以 Markdown、JSON 或纯文本保存当前对话。也可复制到剪贴板。",src:"src/commands/export/"},
+  {name:"/summary",cat:"workflow",desc:"生成当前会话摘要",det:"生成当前会话完成内容的简明摘要：更改的文件、运行的命令、做出的决策和待处理任务。",src:"src/commands/summary/"},
+  {name:"/clear",cat:"workflow",desc:"清除对话历史并释放上下文",det:"重置对话上下文，移除所有消息和已加载文件。重新开始但保持同一会话。",src:"src/commands/clear/"},
+  {name:"/brief",cat:"workflow",desc:"切换简洁回复模式",det:"在详细和简洁回复风格之间切换。简洁模式下回复更短更直接。",src:"src/commands/brief.ts"},
+  {name:"/output-style",cat:"workflow",desc:"已弃用：使用 /config 更改输出样式",det:"已弃用命令。",src:"src/commands/output-style/",gated:true},
+  {name:"/color",cat:"workflow",desc:"设置本次会话的提示栏颜色",det:"更改提示栏颜色。接受 <color|default> 参数。",src:"src/commands/color/"},
+  {name:"/vim",cat:"workflow",desc:"切换 vim 键绑定",det:"在输入提示中启用 vi 风格的模态编辑。支持普通、插入和可视模式。",src:"src/commands/vim/"},
+  {name:"/keybindings",cat:"workflow",desc:"查看和自定义键盘快捷键",det:"显示所有活跃键盘快捷键并允许重新绑定。支持 emacs 和 vim 风格绑定。",src:"src/commands/keybindings/"},
+  {name:"/skills",cat:"workflow",desc:"列出可用技能",det:"列出当前会话可用的技能。",src:"src/commands/skills/"},
+  {name:"/tasks",cat:"workflow",desc:"管理后台任务和并行工作",det:"列出、创建、监控和控制后台任务。任务作为独立 Claude 实例运行，可并行执行。",src:"src/commands/tasks/"},
+  {name:"/agents",cat:"workflow",desc:"管理智能体配置",det:"显示并管理当前会话的智能体配置。",src:"src/commands/agents/"},
+  {name:"/fast",cat:"workflow",desc:"切换快速模式以获得更快响应",det:"切换到更快更小的模型处理简单任务。更低延迟和成本，但能力较弱。",src:"src/commands/fast/"},
+  {name:"/effort",cat:"workflow",desc:"设置思考努力级别",det:"控制 Claude 在推理上花费的计算量。更低努力意味着更快更便宜的回复。",src:"src/commands/effort/"},
+  {name:"/extra-usage",cat:"workflow",desc:"配置额外用量供应",det:"配置付费超额供应，以便在月度速率限制用完时继续工作。",src:"src/commands/extra-usage/"},
+  {name:"/rate-limit-options",cat:"workflow",desc:"显示速率限制选项对话框",det:"达到速率限制时显示菜单，提供升级或额外用量选项。",src:"src/commands/rate-limit-options/"},
+  {name:"/review",cat:"review",desc:"审查 Pull Request",det:"使用 gh pr list/view/diff 审查 PR。提供代码质量、正确性、约定、性能、测试和安全的结构化反馈。",src:"src/commands/review.ts"},
+  {name:"/commit",cat:"review",desc:"生成提交消息并提交更改",det:"分析暂存的更改以生成常规提交消息。遵循 CLAUDE.md 中定义的仓库提交约定。",src:"src/commands/commit.ts"},
+  {name:"/commit-push-pr",cat:"review",desc:"一步完成提交、推送和创建 PR",det:"自动化完整的 git 工作流：暂存更改、生成提交消息、推送到远程分支、打开带 AI 描述的 PR。",src:"src/commands/commit-push-pr.ts"},
+  {name:"/diff",cat:"review",desc:"查看未提交的更改和每轮差异",det:"显示格式化的未提交更改差异和语法高亮的每轮差异。",src:"src/commands/diff/"},
+  {name:"/pr_comments",cat:"review",desc:"查看和回复 PR 审查评论",det:"获取 GitHub PR 的审查评论并内联显示。可以生成对审查反馈的回复。",src:"src/commands/pr_comments/"},
+  {name:"/branch",cat:"review",desc:"在当前点创建对话分支",det:"将当前对话记录分叉到新会话。保留到当前点的所有消息。别名：/fork。",src:"src/commands/branch/"},
+  {name:"/issue",cat:"review",desc:"查看和处理 GitHub Issues",det:"获取 GitHub Issue 详情并加载到上下文。可以从 Issue 描述创建实现计划。",src:"src/commands/issue/"},
+  {name:"/security-review",cat:"review",desc:"运行以安全为重点的代码审查",det:"对代码更改进行深度安全分析，检查 OWASP Top 10 漏洞、注入风险、认证缺陷和数据暴露。",src:"src/commands/security-review.ts"},
+  {name:"/autofix-pr",cat:"review",desc:"已禁用的存根",det:"已禁用的存根命令。",src:"src/commands/autofix-pr/",gated:true},
+  {name:"/share",cat:"review",desc:"已禁用的存根",det:"已禁用的存根命令。",src:"src/commands/share/"},
+  {name:"/install-github-app",cat:"review",desc:"为仓库设置 Claude GitHub Actions",det:"引导你在仓库上设置 Claude GitHub Actions。",src:"src/commands/install-github-app/",gated:true},
+  {name:"/install-slack-app",cat:"review",desc:"安装 Claude Code Slack 应用",det:"打开 Slack 市场页面安装 Claude Code 应用。",src:"src/commands/install-slack-app/",gated:true},
+  {name:"/tag",cat:"review",desc:"为当前会话切换可搜索标签",det:"为当前会话添加或移除可搜索标签。",src:"src/commands/tag/"},
+  {name:"/status",cat:"debug",desc:"显示 Claude Code 状态",det:"显示版本、模型、账户、API 连接和工具状态。",src:"src/commands/status/"},
+  {name:"/stats",cat:"debug",desc:"显示 token 使用和性能统计",det:"显示当前会话的详细指标：消耗的 token、API 调用次数、缓存命中率、平均延迟和每个工具的使用统计。",src:"src/commands/stats/"},
+  {name:"/cost",cat:"debug",desc:"显示当前会话的费用",det:"计算并显示当前会话的 API 使用费用。按模型、输入/输出 token 和缓存/未缓存分类。",src:"src/commands/cost/"},
+  {name:"/usage",cat:"debug",desc:"显示计划使用限额",det:"显示当前计划使用限额和已消耗量。仅限 claude-ai 订阅用户。",src:"src/commands/usage/"},
+  {name:"/version",cat:"debug",desc:"显示已安装的 Claude Code 版本",det:"打印当前版本、构建哈希和 Node.js 运行时版本。检查可用更新。",src:"src/commands/version.ts"},
+  {name:"/feedback",cat:"debug",desc:"向 Claude Code 团队发送反馈",det:"打开反馈表单，捕获消息及可选的会话上下文、系统信息和重现步骤。",src:"src/commands/feedback/"},
+  {name:"/think-back",cat:"debug",desc:"2025 年 Claude Code 年度回顾",det:"受 Statsig 标志门控的年度回顾功能。以生成的演示形式展示你的 2025 年使用情况。",src:"src/commands/thinkback/"},
+  {name:"/thinkback-play",cat:"debug",desc:"播放 thinkback 动画",det:"thinkback 的隐藏配套命令。在生成完成后以动画播放回顾。",src:"src/commands/thinkback-play/"},
+  {name:"/rewind",cat:"debug",desc:"将代码和/或对话恢复到之前的点",det:"回滚代码、对话或两者到早期检查点。别名：/checkpoint。",src:"src/commands/rewind/"},
+  {name:"/ctx_viz",cat:"debug",desc:"已禁用的存根",det:"已禁用的存根命令。",src:"src/commands/ctx_viz/"},
+  {name:"/debug-tool-call",cat:"debug",desc:"按 ID 调试特定工具调用",det:"重放并检查之前的工具调用，显示完整输入参数、原始输出、执行时间和错误。",src:"src/commands/debug-tool-call/"},
+  {name:"/perf-issue",cat:"debug",desc:"已禁用的存根",det:"已禁用的存根命令。",src:"src/commands/perf-issue/"},
+  {name:"/heapdump",cat:"debug",desc:"将 JS 堆转储到 ~/Desktop",det:"将 V8 堆快照文件写入 ~/Desktop。可在 Chrome DevTools 中加载进行内存分析。",src:"src/commands/heapdump/"},
+  {name:"/ant-trace",cat:"debug",desc:"已禁用的存根",det:"已禁用的存根命令。",src:"src/commands/ant-trace/"},
+  {name:"/backfill-sessions",cat:"debug",desc:"已禁用的存根",det:"已禁用的存根命令。",src:"src/commands/backfill-sessions/",gated:true},
+  {name:"/break-cache",cat:"debug",desc:"已禁用的存根",det:"已禁用的存根命令。",src:"src/commands/break-cache/",gated:true},
+  {name:"/bridge-kick",cat:"debug",desc:"注入 bridge 故障状态用于测试",det:"手动注入 bridge 传输故障以测试恢复和重连逻辑。",src:"src/commands/bridge-kick.ts",gated:true},
+  {name:"/mock-limits",cat:"debug",desc:"已禁用的存根",det:"已禁用的存根命令。",src:"src/commands/mock-limits/",gated:true},
+  {name:"/oauth-refresh",cat:"debug",desc:"强制刷新 OAuth 令牌",det:"强制刷新 OAuth 会话的令牌。",src:"src/commands/oauth-refresh/",gated:true},
+  {name:"/reset-limits",cat:"debug",desc:"重置使用限制计数器",det:"清除已跟踪的使用计数器。",src:"src/commands/reset-limits/",gated:true},
+  {name:"/env",cat:"debug",desc:"已禁用的存根",det:"已禁用的存根命令。",src:"src/commands/env/"},
+  {name:"/bughunter",cat:"debug",desc:"已禁用的存根",det:"已禁用的存根命令。",src:"src/commands/bughunter/",gated:true},
+  {name:"/passes",cat:"debug",desc:"与朋友分享一周免费 Claude Code",det:"与朋友分享一周免费 Claude Code。",src:"src/commands/passes/",gated:true},
+  {name:"/advisor",cat:"advanced",desc:"配置顾问模型",det:"设置或显示在 REPL 中提供异步建议的 AI 模型。在应用前检查模型兼容性。",src:"src/commands/advisor.ts"},
+  {name:"/ultraplan",cat:"advanced",desc:"在网页版 Claude Code 上运行高级计划",det:"耗时 10-30 分钟。将任务发送到网页版 Claude Code 进行深度规划。你可以编辑和批准结果计划。",src:"src/commands/ultraplan.tsx",gated:true},
+  {name:"/remote-control",cat:"advanced",desc:"连接此终端用于远程控制会话",det:"将此终端注册为远程控制目标。需要 BRIDGE_MODE 功能标志。别名：/rc。",src:"src/commands/bridge/",gated:true},
+  {name:"/teleport",cat:"advanced",desc:"已禁用的存根",det:"已禁用的存根命令。",src:"src/commands/teleport/"},
+  {name:"/voice",cat:"advanced",desc:"切换语音模式",det:"开启或关闭语音输入。受增长实验标志门控，仅限 claude-ai 订阅用户。",src:"src/commands/voice/",gated:true},
+  {name:"/desktop",cat:"advanced",desc:"在 Claude Desktop 中继续当前会话",det:"将当前对话转交给 Claude Desktop 应用。支持 macOS 和 Windows x64。",src:"src/commands/desktop/",gated:true},
+  {name:"/chrome",cat:"advanced",desc:"Claude in Chrome（Beta）设置",det:"打开 Claude in Chrome 测试版功能的设置。仅限交互会话中的 claude-ai 订阅用户。",src:"src/commands/chrome/",gated:true},
+  {name:"/mobile",cat:"advanced",desc:"显示下载 Claude 移动应用的二维码",det:"在终端中显示链接到 Claude 移动应用下载的二维码。别名：/ios、/android。",src:"src/commands/mobile/",gated:true},
+  {name:"/sandbox",cat:"advanced",desc:"配置命令沙箱",det:"切换沙箱模式以限制命令执行。显示当前状态并配置自动允许、回退和排除模式。",src:"src/commands/sandbox-toggle/"},
+  {name:"/plugin",cat:"advanced",desc:"管理 Claude Code 插件",det:"管理 Claude Code 插件。别名：/plugins、/marketplace。",src:"src/commands/plugin/"},
+  {name:"/reload-plugins",cat:"advanced",desc:"激活待处理的插件更改",det:"将待处理的插件更改应用到运行中的会话。",src:"src/commands/reload-plugins/"},
+  {name:"/web-setup",cat:"advanced",desc:"在网页上设置 Claude Code",det:"连接 GitHub 账户以在网页上设置 Claude Code。",src:"src/commands/remote-setup/"},
+  {name:"/remote-env",cat:"advanced",desc:"配置 teleport 的默认远程环境",det:"配置 teleport 的默认远程环境。",src:"src/commands/remote-env/"},
+  {name:"/ide",cat:"advanced",desc:"管理 IDE 集成并显示状态",det:"管理 IDE 集成并显示状态。",src:"src/commands/ide/"},
+  {name:"/stickers",cat:"advanced",desc:"订购 Claude Code 贴纸",det:"订购 Claude Code 贴纸。",src:"src/commands/stickers/"},
+  {name:"/good-claude",cat:"advanced",desc:"已禁用的存根",det:"已禁用的存根命令。",src:"src/commands/good-claude/"},
+  {name:"/btw",cat:"advanced",desc:"在不打断主对话的情况下问一个快速问题",det:"在不打断主对话的情况下问一个快速的旁支问题。",src:"src/commands/btw/"},
+  {name:"/upgrade",cat:"advanced",desc:"升级到 Max 以获得更高速率限制",det:"升级到 Max 以获得更高速率限制。",src:"src/commands/upgrade/"},
+  {name:"/release-notes",cat:"advanced",desc:"查看当前版本的发布说明",det:"查看当前版本的发布说明。",src:"src/commands/release-notes/"},
+  {name:"/privacy-settings",cat:"advanced",desc:"配置隐私和数据共享设置",det:"配置隐私和数据共享设置。",src:"src/commands/privacy-settings/"},
+  {name:"/help",cat:"advanced",desc:"显示可用命令和使用信息",det:"显示可用命令和使用信息。",src:"src/commands/help/"},
+  {name:"/exit",cat:"advanced",desc:"退出 Claude Code",det:"退出 Claude Code。",src:"src/commands/exit/"},
+  {name:"/rename",cat:"advanced",desc:"重命名当前对话",det:"重命名当前对话。",src:"src/commands/rename/"}
+];
+
+const FEATURES = [
+  {title:"Buddy（伴侣）",desc:"一个生活在你终端中的虚拟宠物。18 个物种、稀有度等级、精灵动画。物种和稀有度由你的账户 ID 派生。",color:"#D4A853",det:"Buddy 系统包含 18 个物种（猫、狗、龙、凤凰等），每个都有稀有度等级（普通、罕见、史诗、传说）。你的账户 ID 通过哈希算法决定你获得哪个物种和稀有度。Buddy 有精灵动画，会在终端中显示，并对你的编码活动做出反应。"},
+  {title:"Kairos（凯洛斯）",desc:"持久化模式，具有会话间的记忆整合和自主后台操作能力。",color:"#D4A853",det:"Kairos 是一个持久化 AI 助手模式。在会话结束后，它会整合记忆、组织学到的知识，并在后台执行自主操作。它代表了从单次会话工具到持续运行伴侣的转变。"},
+  {title:"UltraPlan（超级计划）",desc:"在 Opus 级模型上进行长时间规划会话，执行窗口可达 30 分钟。",color:"#D4A853",det:"UltraPlan 将任务发送到网页版 Claude Code 进行深度规划。使用 Opus 级模型，执行时间可达 30 分钟。你可以在执行前编辑和批准生成的计划。"},
+  {title:"Coordinator Mode（协调者模式）",desc:"一个主导智能体拆分任务，在隔离的 git worktree 中并行派生工作者，收集结果。",color:"#D4A853",det:"协调者模式中，主导智能体分析任务并将其拆分为可并行执行的子任务。每个工作者在自己的 git worktree 中运行，确保隔离。完成后，协调者收集所有结果并合并。"},
+  {title:"Bridge（桥接）",desc:"从手机或浏览器控制 Claude Code。完整的远程会话，支持权限审批。",color:"#D4A853",det:"Bridge 提供远程控制基础设施。通过 WebSocket 实现权限同步，使用 JWT 认证。你可以从手机审批权限请求，查看实时输出，甚至在移动端输入命令。"},
+  {title:"Daemon Mode（守护进程模式）",desc:"使用 --bg 在后台运行会话。底层使用 tmux。",color:"#D4A853",det:"守护进程模式允许 Claude Code 会话在后台持续运行。使用 tmux 作为底层容器，即使终端关闭也能保持会话。可通过 Bridge 或 UDS 进行交互。"},
+  {title:"UDS Inbox（UDS 收件箱）",desc:"会话之间通过 Unix 域套接字相互通信。",color:"#D4A853",det:"UDS Inbox 使用 Unix 域套接字实现进程间通信。运行中的 Claude Code 会话可以互相发现并交换消息，实现多会话协作。"},
+  {title:"Auto-Dream（自动做梦）",desc:"在会话之间，AI 回顾发生的事情并整理所学到的知识。",color:"#D4A853",det:"Auto-Dream 在会话结束后自动运行。它回顾整个会话发生的事情，提取关键决策和学到的知识，然后将这些整理并存储到持久化记忆中，供未来会话使用。"}
+];
+
+// ==================== RENDER ====================
+let currentStep = 0;
+
+function renderPipeline() {
+  const el = document.getElementById('pipeline');
+  el.innerHTML = STEPS.map((s,i) =>
+    `<div class="ps" onclick="setStep(${i})">
+      <div class="pc ${i===currentStep?'on':''}">${s.n}</div>
+      <span class="pl ${i===currentStep?'on':''}">${s.label}</span>
+    </div>`
+  ).join('');
+}
+
+function renderStepCard() {
+  const s = STEPS[currentStep];
+  document.getElementById('step-card').innerHTML =
+    `<div class="card-h">
+      <h3><span class="badge">${s.n}</span>${s.title}</h3>
+      <span class="slink">${s.src}</span>
+    </div>
+    <div class="card-b"><p>${s.desc}</p>${s.viz}</div>
+    <div class="card-f">${s.detail}</div>`;
+}
+
+function setStep(i) {
+  currentStep = i;
+  renderPipeline();
+  renderStepCard();
+}
+
+function renderArch() {
+  const container = document.getElementById('arch-treemap');
+  const rect = container.getBoundingClientRect();
+  const W = rect.width || 900, H = rect.height || 506;
+  const total = ARCH.reduce((s,a) => s + a.files, 0);
+  const sorted = [...ARCH].sort((a,b) => b.files - a.files);
+
+  // Squarified treemap layout
+  function layoutRow(items, x, y, w, h, horizontal) {
+    const rowTotal = items.reduce((s,it) => s + it.files, 0);
+    let offset = 0;
+    return items.map(it => {
+      const ratio = it.files / rowTotal;
+      const r = horizontal
+        ? { x: x, y: y + offset * h, w: w * (rowTotal / total * W) / w, h: h * ratio }
+        : { x: x + offset * w, y: y, w: w * ratio, h: h * (rowTotal / total * H) / h };
+      offset += ratio;
+      return { ...it, rect: r };
+    });
+  }
+
+  // Simple slice-and-dice treemap
+  function treemap(items, x, y, w, h) {
+    if (items.length === 0) return [];
+    if (items.length === 1) {
+      return [{ ...items[0], rect: { x, y, w, h } }];
+    }
+    const itemTotal = items.reduce((s,it) => s + it.files, 0);
+    const horizontal = w >= h;
+    let sum = 0, splitIdx = 0;
+    for (let i = 0; i < items.length; i++) {
+      sum += items[i].files;
+      if (sum >= itemTotal / 2) { splitIdx = i + 1; break; }
+    }
+    if (splitIdx === 0) splitIdx = 1;
+    if (splitIdx === items.length) splitIdx = items.length - 1;
+    const left = items.slice(0, splitIdx);
+    const right = items.slice(splitIdx);
+    const leftTotal = left.reduce((s,it) => s + it.files, 0);
+    const ratio = leftTotal / itemTotal;
+    if (horizontal) {
+      return [
+        ...treemap(left, x, y, w * ratio, h),
+        ...treemap(right, x + w * ratio, y, w * (1 - ratio), h)
+      ];
+    } else {
+      return [
+        ...treemap(left, x, y, w, h * ratio),
+        ...treemap(right, x, y + h * ratio, w, h * (1 - ratio))
+      ];
+    }
+  }
+
+  const laid = treemap(sorted, 0, 0, W, H);
+  const maxFiles = Math.max(...ARCH.map(a => a.files));
+
+  container.innerHTML = laid.map(item => {
+    const r = item.rect;
+    const pctX = (r.x / W * 100).toFixed(3);
+    const pctY = (r.y / H * 100).toFixed(3);
+    const pctW = (r.w / W * 100).toFixed(3);
+    const pctH = (r.h / H * 100).toFixed(3);
+    const intensity = 0.25 + 0.55 * (item.files / maxFiles);
+    const sizeClass = r.w / W < 0.08 || r.h / H < 0.1 ? 'tm-tiny' : (r.w / W < 0.15 || r.h / H < 0.18 ? 'tm-small' : '');
+    return `<div class="tm-item ${sizeClass}" style="left:${pctX}%;top:${pctY}%;width:${pctW}%;height:${pctH}%;background:${item.color};opacity:${intensity.toFixed(2)}" onclick="showArchModal(${JSON.stringify(item.dir).replace(/"/g,'&quot;')})" title="${item.dir} — ${item.files} 个文件">
+      <h4>${item.dir}</h4>
+      <span class="tm-count">${item.files} 个文件</span>
+      <span class="tm-desc">${item.desc}</span>
+    </div>`;
+  }).join('');
+}
+
+function showArchModal(dir) {
+  const a = ARCH.find(x => x.dir === dir);
+  if (!a) return;
+  document.getElementById('modal-body').innerHTML =
+    `<div class="cat" style="color:${a.color}">架构模块</div>
+    <h3>src/${a.dir}</h3>
+    <div class="desc">${a.files} 个文件</div>
+    <div class="det">${a.desc}</div>`;
+  document.getElementById('modal-overlay').classList.add('show');
+}
+
+// Recompute treemap on resize
+let archResizeTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(archResizeTimer);
+  archResizeTimer = setTimeout(renderArch, 200);
+});
+
+function renderTools() {
+  const grouped = {};
+  for (const t of TOOLS) {
+    if (!grouped[t.cat]) grouped[t.cat] = [];
+    grouped[t.cat].push(t);
+  }
+  const grid = document.getElementById('tool-grid');
+  grid.innerHTML = Object.entries(TOOL_CATS).map(([key,cat]) => {
+    const tools = grouped[key] || [];
+    return `<div class="tc">
+      <div class="tch" style="border-bottom-color:${cat.color}40">
+        <div class="tcn" style="color:${cat.color}">${cat.name}</div>
+        <div class="tcc">${tools.length} 个工具</div>
+      </div>
+      ${tools.map(t => `<div class="tb ${t.gated?'g':''}" style="border-color:${cat.color}25;background:${cat.color}0a" onclick='showToolModal(${JSON.stringify(t.name)})'>${t.name}${t.gated?' <span style="font-size:9px">🔒</span>':''}</div>`).join('')}
+    </div>`;
+  }).join('');
+}
+
+function renderCommands() {
+  const grouped = {};
+  for (const c of CMDS) {
+    if (!grouped[c.cat]) grouped[c.cat] = [];
+    grouped[c.cat].push(c);
+  }
+  document.getElementById('cmd-list').innerHTML = Object.entries(CMD_CATS).map(([key,cat]) => {
+    const cmds = grouped[key] || [];
+    return `<div class="cg">
+      <div class="cgh">
+        <div class="ccb" style="background:${cat.color}"></div>
+        <span class="cgn" style="color:${cat.color}">${cat.name}</span>
+        <span class="cgc" style="background:${cat.color}15;color:${cat.color}">${cmds.length}</span>
+        <div class="cgl" style="background:${cat.color}20"></div>
+      </div>
+      <div class="cl">${cmds.map(c => `<div class="cb" style="border-color:${cat.color}25;background:${cat.color}0a" onclick='showCmdModal(${JSON.stringify(c.name)})'>${c.name}${c.gated?' <span style="font-size:9px;opacity:.7">🔒</span>':''}</div>`).join('')}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderFeatures() {
+  document.getElementById('feature-grid').innerHTML = FEATURES.map((f,i) =>
+    `<div class="fc" style="border-color:${f.color}20;border-left-color:${f.color}" onclick="showFeatureModal(${i})">
+      <h3>${f.title}</h3><p>${f.desc}</p>
+    </div>`
+  ).join('');
+}
+
+// ==================== MODALS ====================
+function showToolModal(name) {
+  const t = TOOLS.find(x => x.name === name);
+  if (!t) return;
+  const cat = TOOL_CATS[t.cat];
+  document.getElementById('modal-body').innerHTML =
+    `<div class="cat" style="color:${cat.color}">${cat.name}</div>
+    <h3>${t.name}</h3>
+    <div class="desc">${t.desc}</div>
+    <div class="det">${t.det}</div>
+    ${t.params.length ? `<div class="params">${t.params.map(p => `<span class="param">${p}</span>`).join('')}</div>` : ''}
+    <div class="src">${t.src}</div>`;
+  document.getElementById('modal-overlay').classList.add('show');
+}
+
+function showCmdModal(name) {
+  const c = CMDS.find(x => x.name === name);
+  if (!c) return;
+  const cat = CMD_CATS[c.cat];
+  document.getElementById('modal-body').innerHTML =
+    `<div class="cat" style="color:${cat.color}">${cat.name}</div>
+    <h3>${c.name}</h3>
+    <div class="desc">${c.desc}</div>
+    <div class="det">${c.det}</div>
+    <div class="src">${c.src}</div>`;
+  document.getElementById('modal-overlay').classList.add('show');
+}
+
+function showFeatureModal(i) {
+  const f = FEATURES[i];
+  document.getElementById('modal-body').innerHTML =
+    `<div class="cat" style="color:${f.color}">隐藏功能</div>
+    <h3>${f.title}</h3>
+    <div class="desc">${f.desc}</div>
+    <div class="det">${f.det}</div>`;
+  document.getElementById('modal-overlay').classList.add('show');
+}
+
+function closeModal() {
+  document.getElementById('modal-overlay').classList.remove('show');
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+// ==================== INIT ====================
+renderPipeline();
+renderStepCard();
+// Defer treemap render to ensure container has dimensions
+requestAnimationFrame(() => renderArch());
+renderTools();
+renderCommands();
+renderFeatures();
+</script>
+</body>
+</html>
